@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Solar Dial</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    font-family: "Helvetica Neue", Arial, system-ui, sans-serif;
+    color: #eef2f6; background: #07090f;
+    height: 100vh; overflow: hidden; display: grid; place-items: center;
+  }
+  #stage { position: relative; width: 92vh; height: 92vh; max-width: 96vw; }
+  svg { width: 100%; height: 100%; display: block; }
+  #center { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; }
+  #now { font-size: 12vh; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+  #place { font-size: 3.2vh; opacity: .65; margin-top: 1vh; }
+  #suntimes { margin-top: 2.2vh; font-size: 3vh; opacity: .85; display: flex; gap: 4vh; justify-content: center; }
+  .lbl { opacity: .55; font-size: 2.2vh; }
+</style>
+</head>
+<body>
+  <div id="stage">
+    <svg viewBox="0 0 100 100">
+      <defs>
+        <linearGradient id="day" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#ffd36b"/><stop offset="100%" stop-color="#ff8a3d"/>
+        </linearGradient>
+      </defs>
+      <circle cx="50" cy="50" r="42" fill="none" stroke="#141a26" stroke-width="6"/>
+      <path id="dayarc" fill="none" stroke="url(#day)" stroke-width="6" stroke-linecap="round"/>
+      <g id="ticks"></g>
+      <circle id="sun" r="3.4" fill="#fff"/>
+    </svg>
+    <div id="center">
+      <div>
+        <div id="now">--:--</div>
+        <div id="place"></div>
+        <div id="suntimes">
+          <div><div class="lbl">Sunrise</div><div id="sr">—</div></div>
+          <div><div class="lbl">Sunset</div><div id="ss">—</div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+<script>
+  const qs = new URLSearchParams(location.search);
+  const lat = parseFloat(qs.get("lat"));
+  const lon = parseFloat(qs.get("lon"));
+  const place = qs.get("place") || "";
+  document.getElementById("place").textContent = place;
+
+  // --- minimal SunCalc (sunrise/sunset/solar noon) -----------------------------
+  const rad = Math.PI / 180, e = rad * 23.4397, J1970 = 2440588, J2000 = 2451545;
+  const toDays = d => d.valueOf() / 86400000 - 0.5 + J1970 - J2000;
+  const fromJ = j => new Date((j + 0.5 - J1970) * 86400000);
+  const sMA = d => rad * (357.5291 + 0.98560028 * d);
+  const eL = M => M + rad * (1.9148 * Math.sin(M) + 0.02 * Math.sin(2*M) + 0.0003 * Math.sin(3*M)) + rad * 102.9372 + Math.PI;
+  function sunTimes(date, lat, lng) {
+    const lw = rad * -lng, phi = rad * lat, d = toDays(date);
+    const n = Math.round(d - 0.0009 - lw / (2*Math.PI));
+    const ds = 0.0009 + (lw) / (2*Math.PI) + n;
+    const M = sMA(ds), L = eL(M), dec = Math.asin(Math.sin(e) * Math.sin(L));
+    const Jnoon = J2000 + ds + 0.0053 * Math.sin(M) - 0.0069 * Math.sin(2*L);
+    const h0 = -0.833 * rad;
+    const w = Math.acos((Math.sin(h0) - Math.sin(phi)*Math.sin(dec)) / (Math.cos(phi)*Math.cos(dec)));
+    if (isNaN(w)) return null; // polar day/night
+    const a = 0.0009 + (w + lw) / (2*Math.PI) + n;
+    const Jset = J2000 + a + 0.0053 * Math.sin(M) - 0.0069 * Math.sin(2*L);
+    const Jrise = Jnoon - (Jset - Jnoon);
+    return { sunrise: fromJ(Jrise), sunset: fromJ(Jset) };
+  }
+
+  // --- geometry: 0:00 at the bottom, clockwise; angle from minutes-of-day ------
+  const C = 50, R = 42;
+  function ptForMin(min) {
+    const ang = (min / 1440) * 360 + 90;          // +90 => midnight at bottom
+    const a = ang * rad;
+    return [C + R * Math.cos(a), C + R * Math.sin(a)];
+  }
+  function arcPath(m0, m1) {
+    const [x0, y0] = ptForMin(m0), [x1, y1] = ptForMin(m1);
+    const large = ((m1 - m0 + 1440) % 1440) > 720 ? 1 : 0;
+    return `M ${x0} ${y0} A ${R} ${R} 0 ${large} 1 ${x1} ${y1}`;
+  }
+  const minOf = d => d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60;
+
+  // hour ticks
+  const ticks = document.getElementById("ticks");
+  for (let h = 0; h < 24; h++) {
+    const [x, y] = ptForMin(h * 60);
+    const [xi, yi] = (h % 6 === 0)
+      ? [C + (R - 4) * Math.cos(((h*60/1440)*360+90)*rad), C + (R - 4) * Math.sin(((h*60/1440)*360+90)*rad)]
+      : [C + (R - 2) * Math.cos(((h*60/1440)*360+90)*rad), C + (R - 2) * Math.sin(((h*60/1440)*360+90)*rad)];
+    const l = document.createElementNS("http://www.w3.org/2000/svg", "line");
+    l.setAttribute("x1", x); l.setAttribute("y1", y); l.setAttribute("x2", xi); l.setAttribute("y2", yi);
+    l.setAttribute("stroke", h % 6 === 0 ? "#5b6678" : "#2a3344");
+    l.setAttribute("stroke-width", h % 6 === 0 ? 0.8 : 0.5);
+    ticks.appendChild(l);
+  }
+
+  const fmt = d => d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+
+  function render() {
+    const now = new Date();
+    document.getElementById("now").textContent = fmt(now);
+    // sun marker
+    const [sx, sy] = ptForMin(minOf(now));
+    const sun = document.getElementById("sun");
+    sun.setAttribute("cx", sx); sun.setAttribute("cy", sy);
+
+    if (isNaN(lat) || isNaN(lon)) {
+      document.getElementById("sr").textContent = "set location";
+      document.getElementById("ss").textContent = "";
+      return;
+    }
+    const t = sunTimes(now, lat, lon);
+    if (!t) {
+      document.getElementById("dayarc").setAttribute("d", "");
+      document.getElementById("sr").textContent = "—";
+      document.getElementById("ss").textContent = "—";
+      return;
+    }
+    document.getElementById("dayarc").setAttribute("d", arcPath(minOf(t.sunrise), minOf(t.sunset)));
+    document.getElementById("sr").textContent = fmt(t.sunrise);
+    document.getElementById("ss").textContent = fmt(t.sunset);
+    // sun is golden in daylight, pale at night
+    const daylight = now >= t.sunrise && now <= t.sunset;
+    sun.setAttribute("fill", daylight ? "#ffd36b" : "#9fb3d1");
+    sun.setAttribute("r", daylight ? 3.8 : 2.8);
+  }
+
+  render();
+  setInterval(render, 20000);
+</script>
+</body>
+</html>

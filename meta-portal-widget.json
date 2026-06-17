@@ -1,0 +1,16 @@
+{
+  "name": "Solar Dial",
+  "description": "A 24-hour ring showing where the sun is, with sunrise and sunset. Computed offline.",
+  "entry": "index.html",
+  "dwellSec": 30,
+  "aspect": "16:9",
+  "category": "Ambient",
+  "author": "GodricTM",
+  "screenshots": ["screenshot.png"],
+  "config": [
+    { "key": "where", "type": "location", "label": "Location", "required": true,
+      "default": "@global.location", "help": "Used to compute sunrise/sunset." }
+  ],
+  "urlParams": { "lat": "{where.lat}", "lon": "{where.lon}", "place": "{where.name}" },
+  "permissions": []
+}
